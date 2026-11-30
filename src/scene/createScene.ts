@@ -4,7 +4,8 @@ import {
   Math as CesiumMath, JulianDate, ScreenSpaceEventType, type Entity,
 } from 'cesium';
 
-export async function createScene(container: HTMLElement, onStatus: (message: string, error?: boolean) => void) {
+export async function createScene(container: HTMLElement, onStatus: (message: string, error?: boolean) => void,
+  options: {showRenderLoopErrors?:boolean} = {}) {
   const token = import.meta.env.VITE_CESIUM_ION_TOKEN?.trim() || '';
   Ion.defaultAccessToken = token;
   const localMap = await TileMapServiceImageryProvider.fromUrl(buildModuleUrl('Assets/Textures/NaturalEarthII'));
@@ -14,6 +15,7 @@ export async function createScene(container: HTMLElement, onStatus: (message: st
     homeButton: false, sceneModePicker: false, navigationHelpButton: false,
     fullscreenButton: false, selectionIndicator: false, infoBox: false,
     shouldAnimate: false, scene3DOnly: true,
+    showRenderLoopErrors: options.showRenderLoopErrors,
     contextOptions: { webgl: { alpha: false, antialias: true, preserveDrawingBuffer: true } },
   });
   const scene = viewer.scene;

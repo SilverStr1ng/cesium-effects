@@ -125,7 +125,7 @@ async function mount(){
     if(args[0]==='webgl2'&&value&&!trace)trace=webglTrace(value as WebGL2RenderingContext);
     return value;
   } as typeof context;
-  const scene=await createScene(get('cloud-view'),(text,error)=>{if(error)message(text,true);})
+  const scene=await createScene(get('cloud-view'),(text,error)=>{if(error)message(text,true);},{showRenderLoopErrors:false})
     .finally(()=>{HTMLCanvasElement.prototype.getContext=context;});
   const {viewer}=scene;
   if(!trace)throw new Error('无法初始化 WebGL2 计时。');
@@ -138,7 +138,6 @@ async function mount(){
   viewer.scene.preRender.addEventListener(instrument.beforeFrame);
   viewer.scene.postRender.addEventListener(instrument.afterFrame);
   let renderError:unknown;
-  viewer.scene.renderError.addEventListener((_scene:unknown,error:unknown)=>{renderError=error;message(String(error).split('\n')[0],true);});
   const effectContext={viewer,onStatus:(text:string,error?:boolean)=>{if(error)message(text,true);}};
   const atmosphere=new AtmosphereEffect();
   atmosphere.mount(effectContext);
@@ -169,6 +168,58 @@ async function mount(){
   let current=presets[0];
   let busy=false;
   let activatedNeural=false;
+  let recoveredShader=false;
+  let retriedViewport=false;
+  function resumeAnalytic(){
+    // The embedded browser can briefly report a zero drawing buffer while
+    // the tab and GPU surface are being restored after a failed draw.
+    const deadline=performance.now()+3000;
+    function resume(){
+      if(viewer.isDestroyed())return;
+      if(gl.isContextLost()){
+        message('浏览器 GPU 上下文已丢失，请刷新 Demo。',true);
+        return;
+      }
+      viewer.forceResize();
+      if(!gl.drawingBufferWidth||!gl.drawingBufferHeight){
+        if(performance.now()<deadline)requestAnimationFrame(resume);
+        else message('浏览器画布暂不可用，请刷新 Demo。',true);
+        return;
+      }
+      renderError=undefined;
+      viewer.useDefaultRenderLoop=true;
+      viewer.scene.requestRender();
+      message('神经 B 初始化失败，已恢复原解析光照。',true);
+    }
+    requestAnimationFrame(resume);
+  }
+  viewer.scene.renderError.addEventListener((_scene:unknown,error:unknown)=>{
+    renderError=error;
+    message(String(error).split('\n')[0],true);
+    // Cesium halts its render loop after this event. Rebuild outside that
+    // call stack so the failed program cannot suppress the analytic view.
+    queueMicrotask(()=>{
+      if(viewer.isDestroyed())return;
+      if(gl.isContextLost()){
+        message('浏览器 GPU 上下文已丢失，请刷新 Demo。',true);
+        return;
+      }
+      if(!clouds.resetNeuralShader()){
+        if(recoveredShader&&!retriedViewport&&/expected (width|height) to be greater than 0/i.test(String(error))){
+          retriedViewport=true;
+          resumeAnalytic();
+        }
+        return;
+      }
+      activatedNeural=false;
+      recoveredShader=true;
+      retriedViewport=false;
+      diagnostic.value='off';
+      clouds.setDebugView('off');
+      mode(false);
+      resumeAnalytic();
+    });
+  });
   function setSun(angle:number){
     sun.value=String(angle);get('sun-angle').textContent=angle.toFixed(1)+'°';
     atmosphere.updateParameters({azimuth:current.azimuth,elevation:angle});viewer.scene.requestRender();
@@ -247,6 +298,7 @@ async function mount(){
 
   async function measurePresets(list:Preset[],reposition:boolean){
     if(busy)return;
+    recoveredShader=false;
     busy=true;for(const item of controls)item.disabled=true;
     const savedPreset=current,savedAngle=Number(sun.value),savedMode=clouds.useNeuralMS;
     const input=viewer.scene.screenSpaceCameraController;
@@ -266,7 +318,7 @@ async function mount(){
       message('实测完成 · '+pairs.size+' 个机位');
     }catch(error){
       document.body.dataset.measure='error';
-      message(String(error).split('\n')[0],true);
+      if(!recoveredShader)message(String(error).split('\n')[0],true);
     }finally{
       input.enableInputs=inputEnabled;viewer.scene.requestRenderMode=condition;
       for(const item of controls)item.disabled=false;busy=false;
@@ -276,8 +328,11 @@ async function mount(){
   presetButtons.forEach((button,index)=>button.onclick=()=>select(presets[index]).catch(error=>message(String(error),true)));
   analytic.onclick=()=>{if(diagnostic.value!=='off'){diagnostic.value='off';clouds.setDebugView('off');}mode(false);};
   neural.onclick=()=>{
+    recoveredShader=false;
     mode(true);
-    void nextFrame().then(()=>message('神经 B · 可解析水云')).catch(error=>message(String(error).split('\n')[0],true));
+    void nextFrame().then(()=>message('神经 B · 可解析水云')).catch(error=>{
+      if(!recoveredShader)message(String(error).split('\n')[0],true);
+    });
   };
   sun.oninput=()=>setSun(Number(sun.value));
   quality.onchange=()=>{clouds.setQuality(quality.value as CloudQuality);viewer.scene.requestRender();};

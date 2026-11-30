@@ -1,4 +1,4 @@
-import {Cartesian3,Math as CesiumMath,Matrix4,PixelDatatype,PostProcessStage,PostProcessStageComposite,PostProcessStageSampleMode} from 'cesium';
+import {Cartesian3,Cartesian4,Math as CesiumMath,Matrix4,PixelDatatype,PostProcessStage,PostProcessStageComposite,PostProcessStageSampleMode} from 'cesium';
 import type {EffectContext,SceneEffect} from '../types';
 import {cloudDefaults,cloudQualities,type CloudParameters,type CloudQuality,type CloudView} from './config';
 import type {GpuTexture} from '../../scene/DynamicTexture';
@@ -10,6 +10,7 @@ import cloudTransport from './shaders/transport.glsl?raw';
 import intervals from './shaders/intervals.glsl?raw';
 import lighting from './shaders/droplet-lighting.glsl?raw';
 import neuralWeights from './shaders/neural-weights.glsl?raw';
+import neuralParameters from './shaders/neural-parameters.json';
 import neuralLighting from './shaders/neural-lighting.glsl?raw';
 import resolve from './shaders/resolve.glsl?raw';
 import radiometry from './shaders/radiometry.glsl?raw';
@@ -22,6 +23,8 @@ import skyIrradiance from '../hillaire-atmosphere/shaders/sky-irradiance-sample.
 import {emptySceneDepth} from '../../scene/sceneDepth';
 import type {CloudInitialization} from './CloudInitialization';
 import {CloudAssetManager} from './CloudAssetManager';
+
+const neuralUniforms=neuralParameters.map(([x,y,z,w])=>new Cartesian4(x,y,z,w));
 
 export interface CloudLighting {
   sunDirection:()=>Cartesian3;
@@ -167,7 +170,8 @@ export class GlobalCloudEffect implements SceneEffect {
         // resolve can read it. Metadata-only uniform; no shader texture fetch.
         ...(this.light?.backgroundStage?{u_preserveSkyRadiance:this.light.backgroundStage}:{}),
         u_camera:()=>this.camera,u_pixelAngle:()=>this.pixelAngle,u_debugView:()=>this.debugIndex(),
-        ...(this.neuralShader?{u_useNeuralMS:()=>this.neuralMS,u_neuralJobs:13}:{}),
+        ...(this.neuralShader?{u_useNeuralMS:()=>this.neuralMS,u_neuralJobs:13,
+          u_neuralWeights:()=>neuralUniforms,u_neuralAmbientGroups:4,u_neuralSunGroups:6}:{}),
         u_voxels:()=>this.voxels??this.noise!,u_voxelReady:()=>Boolean(this.voxels&&this.voxelEnabled),u_skipVoxels:()=>this.skipVoxels,
         u_cloudOptics:()=>this.optics??this.noise!,u_opticsReady:()=>Boolean(this.optics&&this.voxelEnabled),u_columnGrid:12,u_columnSections:2,u_columnQuadrature:4,u_columnOrders:3,
         u_cloudComponents:()=>this.assets?.textures.components??this.noise!,u_columnComponents:8,
@@ -215,6 +219,13 @@ export class GlobalCloudEffect implements SceneEffect {
     this.neuralMS=value;
     if(value&&!this.neuralShader){this.neuralShader=true;this.buildStage();}
     this.context?.viewer.scene.requestRender();
+  }
+  resetNeuralShader(){
+    if(!this.neuralShader)return false;
+    this.neuralMS=false;
+    this.neuralShader=false;
+    this.buildStage();
+    return true;
   }
   setEnabled(value:boolean){this.enabled=value;if(this.stage)this.stage.enabled=value;}
   setPaused(value:boolean){this.paused=value;}
