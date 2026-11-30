@@ -128,6 +128,11 @@ CloudSegment integrateCloudMedium(vec3 d,vec2 segment){
                     #ifdef LAYERED_CLOUDS
                     if(statistical)source=cloudSource(farResponseIllumination(p,i,phases));else
                     #endif
+                    #ifdef CLOUD_NEURAL_MS
+                    if(u_useNeuralMS&&cloudLayer==0&&rho>1e-4)
+                        source=cloudSource(neuralCloudIllumination(p,d,rho,footprint,
+                            fract(offset+.318309887),phases,u_debugView));else
+                    #endif
                     #ifdef CLOUD_RESOLVED_LIGHTING
                     source=cloudSource(resolvedIllumination(p,rho,footprint,phases));
                     #else
@@ -229,6 +234,12 @@ void main(){
     if(u_debugView==10.){out_FragColor=vec4(cloudBranchWork,0,0);return;}
     #endif
     if(u_debugView>0.){
+        #ifdef CLOUD_NEURAL_MS
+        if(u_debugView==11.||u_debugView==12.){
+            out_FragColor=vec4(clamp(neuralDebugSum/max(1e-6,neuralDebugWeight),0.,1.),1);
+            return;
+        }
+        #endif
         float value=0.;vec3 color=vec3(0);
         if(u_debugView==1.)value=log2(1.+debugFootprint)/6.;
         if(u_debugView==3.)value=debugWeather/max(.0001,debugWeatherLength);

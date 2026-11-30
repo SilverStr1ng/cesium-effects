@@ -1,0 +1,62 @@
+:root {
+  color: #edf3f9;
+  background: #0b1119;
+  color-scheme: dark;
+  font: 14px/1.5 "Geist", "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+.lab { max-width: 1480px; margin: auto; padding: 30px clamp(15px, 4vw, 62px) 48px; }
+.page-header, .section-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.page-header { padding-bottom: 20px; }
+.eyebrow { color: #8da8bf; font: 600 11px/1.2 "Geist Mono", monospace; letter-spacing: .13em; margin: 0 0 8px; }
+h1 { font-size: clamp(25px, 4vw, 40px); letter-spacing: -.035em; line-height: 1.15; margin: 0; }
+h2 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+.status { color: #a9c8e2; margin: 0; text-align: right; font-size: 12px; }
+.status[data-error] { color: #ffad9f; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 270px; overflow: hidden; border-radius: 12px; border: 1px solid #283747; background: #111b26; }
+.viewport { position: relative; min-height: 460px; min-width: 0; background: #091322; }
+#cloud-view { position: absolute; inset: 0; }
+#cloud-view canvas { display: block; width: 100%; height: 100%; }
+.view-label { pointer-events: none; position: absolute; top: 16px; left: 16px; border: 1px solid #9ab2c766; border-radius: 99px; color: #eef5ff; background: #101925dd; padding: 5px 10px; font-size: 12px; }
+.view-label i { display: inline-block; width: 6px; height: 6px; margin-right: 7px; border-radius: 50%; background: #71d6b3; vertical-align: 1px; }
+.controls { padding: 18px; display: flex; flex-direction: column; gap: 15px; border-left: 1px solid #283747; }
+.presets { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+button, select { min-height: 34px; background: #172535; border: 1px solid #32465a; color: #e7eff7; border-radius: 6px; font: inherit; font-size: 12px; padding: 6px 10px; }
+button { cursor: pointer; }
+button:disabled, select:disabled, input:disabled { opacity: .47; cursor: default; }
+button:not(:disabled):hover { border-color: #80aeca; }
+button[aria-pressed="true"] { border-color: #78c2e9; background: #1b354d; color: #ddf4ff; }
+button.primary { background: #87c8e8; color: #102335; font-weight: 700; border-color: #97d2f0; }
+.switcher { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.light-range label { display: flex; justify-content: space-between; align-items: center; }
+.light-range output { color: #9ed5f1; font-variant-numeric: tabular-nums; }
+input[type="range"] { width: 100%; accent-color: #83c8ee; }
+.settings { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.settings label { font-size: 12px; color: #b3c6d6; margin-top: 3px; }
+.actions { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: auto; }
+.report { margin-top: 26px; }
+.section-head { align-items: center; margin-bottom: 12px; }
+.section-head h2 { font-size: 19px; margin-bottom: 0; }
+.section-head p, #details { color: #9db2c5; margin: 3px 0; font-size: 12px; }
+.captures { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.captures[hidden] { display: none; }
+figure { margin: 0; overflow: hidden; border-radius: 7px; background: #111b26; border: 1px solid #283747; }
+figcaption { padding: 7px 11px; font-size: 12px; }
+.captures img { display: block; width: 100%; height: auto; }
+.table-wrap { overflow: auto; }
+table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+th, td { padding: 9px 12px; border-bottom: 1px solid #283747; white-space: nowrap; }
+th { color: #9cb4c9; font-size: 12px; font-weight: 500; }
+td button { min-height: 27px; }
+.cesium-widget, .cesium-widget canvas { width: 100%; height: 100%; display: block; }
+.cesium-viewer, .cesium-viewer-cesiumWidgetContainer { width: 100%; height: 100%; }
+@media (max-width: 770px) {
+  .workspace { grid-template-columns: 1fr; }
+  .viewport { min-height: 350px; }
+  .controls { border-left: 0; border-top: 1px solid #283747; display: grid; grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 470px) {
+  .controls, .captures { grid-template-columns: 1fr; }
+  .viewport { min-height: 280px; }
+}

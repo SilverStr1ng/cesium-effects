@@ -118,18 +118,11 @@ vec3 waterDirectionalMode(vec3 p,vec3 light,vec3 phase,float rho,float footprint
     #endif
     return resolved;
 }
-vec3 illuminationMode(vec3 p,float rho,float footprint,CloudPhases phases,bool statistical){
-    #ifdef LAYERED_CLOUDS
-    if(cloudLayer==1)return iceIllumination(p,phases);
-    #endif
-    vec3 up=normalize(p);float sunHeight=dot(up,u_sun),moonHeight=dot(up,u_moon);
-    float h=clamp((length(p)-Rg-u_base)/u_thickness,0.,1.);
-    #ifdef LAYERED_CLOUDS
-    h=clamp((length(p)-Rg-layerBase())/layerThickness(),0.,1.);
-    #endif
-    vec3 light=vec3(0);float interior=0.,ambientVisibility=1.;
-    float powder=mix(1.,1.-exp(-rho/16.*2.),.7);
-    float baseShadow=mix(1.,mix(.15,1.,smoothstep(0.,.13,h)),.88);
+void waterLocalLighting(vec3 p,float rho,float footprint,float h,bool statistical,
+                       out float interior,out float powder,out float baseShadow){
+    interior=0.;
+    powder=mix(1.,1.-exp(-rho/16.*2.),.7);
+    baseShadow=mix(1.,mix(.15,1.,smoothstep(0.,.13,h)),.88);
     #ifdef LAYERED_CLOUDS
     powder=cloudLayer==1?1.:mix(1.,1.-exp(-rho/7.*2.),.7);
     if(cloudLayer==1)baseShadow=1.;
@@ -143,9 +136,32 @@ vec3 illuminationMode(vec3 p,float rho,float footprint,CloudPhases phases,bool s
             float bodyInterior=(1.-exp(-3.*depth))*smoothstep(.1,3.,resolvedBodyRho);
             interior=mix(interior,bodyInterior,resolvedBodyRho/max(.00001,rho));
         }
-        ambientVisibility=mix(1.,.55,interior);
         powder=1.;baseShadow=mix(.8,1.,smoothstep(0.,.15,h));
     }
+    #endif
+}
+#ifdef CLOUD_NEURAL_MS
+vec3 resolvedMoonIllumination(vec3 p,float rho,float footprint,CloudPhases phases,float moonEnergy){
+    float h=clamp((length(p)-Rg-u_base)/u_thickness,0.,1.);
+    float interior,powder,baseShadow;
+    waterLocalLighting(p,rho,footprint,h,false,interior,powder,baseShadow);
+    return waterDirectionalMode(p,u_moon,phases.moon,rho,footprint,interior,false)
+        *vec3(.12,.14,.18)*moonEnergy*powder*baseShadow;
+}
+#endif
+vec3 illuminationMode(vec3 p,float rho,float footprint,CloudPhases phases,bool statistical){
+    #ifdef LAYERED_CLOUDS
+    if(cloudLayer==1)return iceIllumination(p,phases);
+    #endif
+    vec3 up=normalize(p);float sunHeight=dot(up,u_sun),moonHeight=dot(up,u_moon);
+    float h=clamp((length(p)-Rg-u_base)/u_thickness,0.,1.);
+    #ifdef LAYERED_CLOUDS
+    h=clamp((length(p)-Rg-layerBase())/layerThickness(),0.,1.);
+    #endif
+    vec3 light=vec3(0);float interior,powder,baseShadow,ambientVisibility=1.;
+    waterLocalLighting(p,rho,footprint,h,statistical,interior,powder,baseShadow);
+    #ifdef LAYERED_CLOUDS
+    if(u_voxelReady&&cloudLayer==0)ambientVisibility=mix(1.,.55,interior);
     #endif
     light+=waterDirectionalMode(p,u_sun,phases.sun,rho,footprint,interior,statistical)*vec3(1.6,1.55,1.47)*powder*baseShadow;
     // Night adaptation is deliberately separate from the displayed moon disc.

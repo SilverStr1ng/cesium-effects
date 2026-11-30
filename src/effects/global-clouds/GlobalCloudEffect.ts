@@ -9,6 +9,8 @@ import march from './shaders/march.glsl?raw';
 import cloudTransport from './shaders/transport.glsl?raw';
 import intervals from './shaders/intervals.glsl?raw';
 import lighting from './shaders/droplet-lighting.glsl?raw';
+import neuralWeights from './shaders/neural-weights.glsl?raw';
+import neuralLighting from './shaders/neural-lighting.glsl?raw';
 import resolve from './shaders/resolve.glsl?raw';
 import radiometry from './shaders/radiometry.glsl?raw';
 import storage from './shaders/storage.glsl?raw';
@@ -46,7 +48,7 @@ export interface CloudModel {
   lighting:string;
   defines?:string;
 }
-export const cloudDebugViews=['off','footprint','mip','weather','density','optical-depth','transmittance','column-coverage'] as const;
+export const cloudDebugViews=['off','footprint','mip','weather','density','optical-depth','transmittance','column-coverage','neural-inputs','neural-distance'] as const;
 export type CloudDebugView=typeof cloudDebugViews[number];
 export class GlobalCloudEffect implements SceneEffect {
   readonly id:string;
@@ -90,6 +92,14 @@ export class GlobalCloudEffect implements SceneEffect {
   private preferHdr=true;
   renderTargetMode:'RGBA16F'|'RGBA8'='RGBA8';
   debugView:CloudDebugView='off';
+  private neuralMS=false;
+  private neuralShader=false;
+  get useNeuralMS(){return this.neuralMS;}
+  private debugIndex(){
+    if(this.debugView==='neural-inputs')return 11;
+    if(this.debugView==='neural-distance')return 12;
+    return cloudDebugViews.indexOf(this.debugView);
+  }
   private removeUpdate?:()=>void;
   constructor(private light?:CloudLighting,private model:CloudModel={id:'global-clouds',density:density+voxel,lighting,defines:'#define LAYERED_CLOUDS\n'}){this.id=model.id;}
   get motion(){return {angle:this.windAngle,highAngle:this.highWindAngle,evolution:this.evolution};}
@@ -140,12 +150,14 @@ export class GlobalCloudEffect implements SceneEffect {
     const hdr=this.preferHdr&&context.colorBufferHalfFloat&&context.halfFloatingPointTexture&&context.textureHalfFloatLinear;
     this.renderTargetMode=hdr?'RGBA16F':'RGBA8';
     const outputSource='#define CLOUD_RUNTIME_STORAGE\n'+atmosphereCommon+display+storage+radiometry;
+    const neuralDefines=this.neuralShader?'#define CLOUD_NEURAL_MS\n':'';
+    const neuralSource=this.neuralShader?neuralWeights+'\n'+neuralLighting:'';
     const volume=new PostProcessStage({name:`${this.id}-volume`,textureScale:quality.scale,
       pixelDatatype:hdr?PixelDatatype.HALF_FLOAT:PixelDatatype.UNSIGNED_BYTE,
-      fragmentShader:runtimeQuality+(this.model.defines??'')+outputSource+atmosphereTransport+this.model.density+
+      fragmentShader:runtimeQuality+neuralDefines+(this.model.defines??'')+outputSource+atmosphereTransport+this.model.density+
         `uniform sampler2D depthTexture;uniform bool u_atmosphere;uniform vec3 u_camera,u_moon;
         uniform float u_pixelAngle,u_moonFraction,u_moonGain;struct CloudPhases {vec3 sun;vec3 moon;};`+
-        skyIrradiance+this.model.lighting+'\n#ifdef LAYERED_CLOUDS\n'+intervals+'\n#endif\n'+cloudTransport+march,
+        skyIrradiance+this.model.lighting+'\n'+neuralSource+'\n#ifdef LAYERED_CLOUDS\n'+intervals+'\n#endif\n'+cloudTransport+march,
       sampleMode:PostProcessStageSampleMode.LINEAR,
       uniforms:{...this.uniforms(),
         u_cloudSteps:quality.steps,u_lightSteps:quality.lightSteps,u_cloudSubsteps:quality.substeps,u_cloudIntervals:4,u_cloudRepresentations:2,u_cloudHdr:hdr,
@@ -154,7 +166,8 @@ export class GlobalCloudEffect implements SceneEffect {
         // at scale=1 its attachment otherwise aliases the cloud volume before
         // resolve can read it. Metadata-only uniform; no shader texture fetch.
         ...(this.light?.backgroundStage?{u_preserveSkyRadiance:this.light.backgroundStage}:{}),
-        u_camera:()=>this.camera,u_pixelAngle:()=>this.pixelAngle,u_debugView:()=>cloudDebugViews.indexOf(this.debugView),
+        u_camera:()=>this.camera,u_pixelAngle:()=>this.pixelAngle,u_debugView:()=>this.debugIndex(),
+        ...(this.neuralShader?{u_useNeuralMS:()=>this.neuralMS,u_neuralJobs:13}:{}),
         u_voxels:()=>this.voxels??this.noise!,u_voxelReady:()=>Boolean(this.voxels&&this.voxelEnabled),u_skipVoxels:()=>this.skipVoxels,
         u_cloudOptics:()=>this.optics??this.noise!,u_opticsReady:()=>Boolean(this.optics&&this.voxelEnabled),u_columnGrid:12,u_columnSections:2,u_columnQuadrature:4,u_columnOrders:3,
         u_cloudComponents:()=>this.assets?.textures.components??this.noise!,u_columnComponents:8,
@@ -170,7 +183,7 @@ export class GlobalCloudEffect implements SceneEffect {
     const output=new PostProcessStage({name:`${this.id}-resolve`,fragmentShader:outputSource+resolve,uniforms:{
       u_cloudHdr:hdr,
       u_emptySceneDepth:()=>emptySceneDepth(this.context!.viewer.scene),
-      u_clouds:volume.name,u_exposure:()=>this.light?.exposure?.()??8,u_debugView:()=>cloudDebugViews.indexOf(this.debugView),
+      u_clouds:volume.name,u_exposure:()=>this.light?.exposure?.()??8,u_debugView:()=>this.debugIndex(),
       u_skyRadiance:this.light?.backgroundStage&&this.light.atmosphereEnabled()?this.light.backgroundStage:volume.name,
       u_skyRadianceHdr:()=>this.light?.backgroundIsHdr?.()??false,
       u_hasSkyRadiance:()=>Boolean(this.light?.backgroundStage&&this.light.atmosphereEnabled())}});
@@ -197,6 +210,12 @@ export class GlobalCloudEffect implements SceneEffect {
   setVoxelEnabled(value:boolean){this.voxelEnabled=value;}
   setVoxelSkipping(value:boolean){this.skipVoxels=value;}
   setDebugView(value:CloudDebugView){if(cloudDebugViews.includes(value))this.debugView=value;}
+  setNeuralMS(value:boolean){
+    if(this.id!=='global-clouds'||value===this.neuralMS)return;
+    this.neuralMS=value;
+    if(value&&!this.neuralShader){this.neuralShader=true;this.buildStage();}
+    this.context?.viewer.scene.requestRender();
+  }
   setEnabled(value:boolean){this.enabled=value;if(this.stage)this.stage.enabled=value;}
   setPaused(value:boolean){this.paused=value;}
   reset(){this.windAngle=0;this.highWindAngle=0;this.evolution=0;this.updateParameters(cloudDefaults);}

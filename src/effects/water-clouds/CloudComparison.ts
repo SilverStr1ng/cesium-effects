@@ -20,6 +20,7 @@ export class CloudComparison {
   get quality(){return this.active.quality;}
   get paused(){return this.active.paused;}
   get moonLight(){return this.active.moonLight;}
+  get useNeuralMS(){return this.effects.cellular.useNeuralMS;}
   get ready(){return this.assets?.ready??Promise.resolve();}
   get initialization(){return this.assets?.initialization;}
   get resourceState(){return {mounted:[...this.mounted],seed:this.assets?.seed,status:this.initialization?.status};}
@@ -38,6 +39,7 @@ export class CloudComparison {
   updateParameters(parameters:Partial<CloudParameters>){for(const effect of Object.values(this.effects))effect.updateParameters(parameters);}
   setQuality(quality:CloudQuality){for(const effect of Object.values(this.effects))effect.setQuality(quality);}
   setDebugView(value:CloudDebugView){this.effects.cellular.setDebugView(value);}
+  setNeuralMS(value:boolean){this.effects.cellular.setNeuralMS(value);}
   setEnabled(value:boolean){this.enabled=value;for(const [mode,effect] of Object.entries(this.effects))effect.setEnabled(value&&mode===this.mode);}
   setPaused(value:boolean){for(const effect of Object.values(this.effects))effect.setPaused(value);}
   setMoonLight(value:number){for(const effect of Object.values(this.effects))effect.moonLight=Math.max(0,Math.min(4,value));}

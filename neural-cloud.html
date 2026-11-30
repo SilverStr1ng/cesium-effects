@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Cesium 云光照对照</title>
+    <script type="module" src="./src/demo/neural-cloud.ts"></script>
+  </head>
+  <body>
+    <main class="lab">
+      <header class="page-header">
+        <div>
+          <p class="eyebrow">CESIUM · WEBGL 2</p>
+          <h1>体积云光照对照</h1>
+        </div>
+        <p id="status" class="status" role="status">正在载入地球与云场</p>
+      </header>
+      <section class="workspace" aria-label="实时 Cesium 应用">
+        <div class="viewport">
+          <div id="cloud-view" aria-label="实时地球和体积云"></div>
+          <div class="view-label"><i></i><span id="view-mode">原解析光照</span></div>
+        </div>
+        <aside class="controls">
+          <div>
+            <h2>机位</h2>
+            <div id="scenes" class="presets"></div>
+          </div>
+          <div>
+            <h2>光照</h2>
+            <div class="switcher" aria-label="光照方案">
+              <button id="analytic" type="button" aria-pressed="true" disabled>原解析</button>
+              <button id="neural" type="button" aria-pressed="false" disabled>神经 B</button>
+            </div>
+          </div>
+          <div class="light-range">
+            <label for="sun">太阳仰角 <output id="sun-angle" for="sun">22°</output></label>
+            <input id="sun" type="range" min="-8" max="45" step=".2" value="22" disabled>
+          </div>
+          <div class="settings">
+            <label for="quality">云通道分辨率</label>
+            <select id="quality" disabled>
+              <option value="low">50% · 交互</option>
+              <option value="medium">65% · 均衡</option>
+              <option value="high">100% · 精细</option>
+            </select>
+            <label for="diagnostic">诊断视图</label>
+            <select id="diagnostic" disabled>
+              <option value="off">关闭</option>
+              <option value="neural-inputs">消光、角度、相函数</option>
+              <option value="neural-distance">8–32 km 太阳路径</option>
+            </select>
+          </div>
+          <div class="actions">
+            <button id="measure" class="primary" type="button" disabled>测量当前机位 A/B</button>
+            <button id="measure-all" type="button" disabled>测量全部机位</button>
+          </div>
+        </aside>
+      </section>
+      <section class="report" aria-labelledby="report-title">
+        <header class="section-head">
+          <div><h2 id="report-title">浏览器实测</h2><p id="device"></p></div>
+          <button id="export" type="button" disabled>导出数据</button>
+        </header>
+        <div class="captures" id="captures" hidden>
+          <figure><figcaption>A · 原解析</figcaption><img id="before" alt="原解析光照的 Cesium 画面"></figure>
+          <figure><figcaption>B · 神经早停</figcaption><img id="after" alt="神经光照的 Cesium 画面"></figure>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>机位</th><th>整帧 A / B</th><th>云通道 A / B</th><th>B 覆盖像素</th><th>8–32 km 有消光</th></tr></thead>
+            <tbody id="timing"></tbody>
+          </table>
+          <p id="details">切换 A/B 可即时查看效果。测量会锁定当前机位、太阳和天气。</p>
+        </div>
+        <output id="result" hidden></output>
+      </section>
+    </main>
+  </body>
+</html>

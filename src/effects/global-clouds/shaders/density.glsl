@@ -502,24 +502,27 @@ float residualCloudDensity(vec3 p,float footprint,bool coarse){
     if(body.x<=0.)return 0.;
     return CLOUD_RESIDUAL_WEIGHT*smoothstep(0.,.5,body.x)*residualCloudMaterial(p,footprint,coarse,weather,cluster);
 }
-float lowCloudDensity(vec3 p,float footprint,bool coarse){
-    #ifdef CLOUD_DIAGNOSTICS
-    cloudDensityWork.x+=1.;
-    #endif
-    resolvedBody=vec3(0);resolvedBodyRho=0.;
+float resolvedCloudDensity(vec3 p,float footprint,bool coarse,out vec3 body,out float bodyRho){
+    body=vec3(0);bodyRho=0.;
     float h=(length(p)-Rg-u_base)/u_thickness;
     if(h<=0.||h>=1.||u_coverage<=0.)return 0.;
     vec2 weather=cloudWeather(p,footprint);if(weather.x<=0.)return 0.;
     vec3 column=advect(normalize(p)*(Rg+u_base));
     float cluster=cloudCluster(column,weather.x,weather.y);if(cluster<=.001)return 0.;
-    resolvedBody=cloudBody(column,weather.x,weather.y,cluster);
-    if(resolvedBody.x<=0.)return 0.;
-    resolvedBodyRho=bodyProfileDensity(resolvedBody,p);
+    body=cloudBody(column,weather.x,weather.y,cluster);
+    if(body.x<=0.)return 0.;
+    bodyRho=bodyProfileDensity(body,p);
     // The explicit column support gates the voxel population too. It may
     // provide 3D caps above the connected roof, but cannot put independent
     // bricks into a world column whose main body has a genuine through-hole.
-    float gate=smoothstep(0.,.5,resolvedBody.x);
-    return resolvedBodyRho+CLOUD_RESIDUAL_WEIGHT*gate*residualCloudMaterial(p,footprint,coarse,weather,cluster);
+    float gate=smoothstep(0.,.5,body.x);
+    return bodyRho+CLOUD_RESIDUAL_WEIGHT*gate*residualCloudMaterial(p,footprint,coarse,weather,cluster);
+}
+float lowCloudDensity(vec3 p,float footprint,bool coarse){
+    #ifdef CLOUD_DIAGNOSTICS
+    cloudDensityWork.x+=1.;
+    #endif
+    return resolvedCloudDensity(p,footprint,coarse,resolvedBody,resolvedBodyRho);
 }
 
 // A smooth spherical streamfunction organizes curved fibres. Its surface curl
