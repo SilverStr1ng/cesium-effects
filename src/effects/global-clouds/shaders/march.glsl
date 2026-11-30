@@ -167,6 +167,10 @@ CloudSegment integrateCloud(vec3 d,vec2 segment){
     if((cloudLayer==0&&u_opticsReady)||(cloudLayer==1&&u_highType<.5)){
         float footprint=max(.002,(segment.x+segment.y)*.5*u_pixelAngle);
         float blend=cloudLayer==0?farCloudWeight(footprint):highFarWeight(footprint);
+        #ifdef CLOUD_NEURAL_MS
+        if(u_debugView==13.&&cloudLayer==0)
+            neuralBlendDebug=max(neuralBlendDebug,vec2(blend,float(blend>0.&&blend<1.)));
+        #endif
         CloudSegment nearCloud=emptyCloudSegment(),farCloud=emptyCloudSegment();
         // One call site also keeps the large march body from being duplicated
         // by ANGLE. The uniform-driven start keeps this tiny loop dynamic.
@@ -235,6 +239,10 @@ void main(){
     #endif
     if(u_debugView>0.){
         #ifdef CLOUD_NEURAL_MS
+        if(u_debugView==13.){
+            out_FragColor=vec4(neuralBlendDebug,0.,1.);
+            return;
+        }
         if(u_debugView==11.||u_debugView==12.){
             out_FragColor=vec4(clamp(neuralDebugSum/max(1e-6,neuralDebugWeight),0.,1.),1);
             return;

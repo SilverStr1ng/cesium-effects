@@ -51,7 +51,7 @@ export interface CloudModel {
   lighting:string;
   defines?:string;
 }
-export const cloudDebugViews=['off','footprint','mip','weather','density','optical-depth','transmittance','column-coverage','neural-inputs','neural-distance'] as const;
+export const cloudDebugViews=['off','footprint','mip','weather','density','optical-depth','transmittance','column-coverage','neural-inputs','neural-distance','neural-blend'] as const;
 export type CloudDebugView=typeof cloudDebugViews[number];
 export class GlobalCloudEffect implements SceneEffect {
   readonly id:string;
@@ -97,10 +97,12 @@ export class GlobalCloudEffect implements SceneEffect {
   debugView:CloudDebugView='off';
   private neuralMS=false;
   private neuralShader=false;
+  private neuralCoarse=false;
   get useNeuralMS(){return this.neuralMS;}
   private debugIndex(){
     if(this.debugView==='neural-inputs')return 11;
     if(this.debugView==='neural-distance')return 12;
+    if(this.debugView==='neural-blend')return 13;
     return cloudDebugViews.indexOf(this.debugView);
   }
   private removeUpdate?:()=>void;
@@ -170,7 +172,7 @@ export class GlobalCloudEffect implements SceneEffect {
         // resolve can read it. Metadata-only uniform; no shader texture fetch.
         ...(this.light?.backgroundStage?{u_preserveSkyRadiance:this.light.backgroundStage}:{}),
         u_camera:()=>this.camera,u_pixelAngle:()=>this.pixelAngle,u_debugView:()=>this.debugIndex(),
-        ...(this.neuralShader?{u_useNeuralMS:()=>this.neuralMS,u_neuralJobs:13,
+        ...(this.neuralShader?{u_useNeuralMS:()=>this.neuralMS,u_neuralCoarse:()=>this.neuralCoarse,u_neuralJobs:13,
           u_neuralWeights:()=>neuralUniforms,u_neuralAmbientGroups:4,u_neuralSunGroups:6}:{}),
         u_voxels:()=>this.voxels??this.noise!,u_voxelReady:()=>Boolean(this.voxels&&this.voxelEnabled),u_skipVoxels:()=>this.skipVoxels,
         u_cloudOptics:()=>this.optics??this.noise!,u_opticsReady:()=>Boolean(this.optics&&this.voxelEnabled),u_columnGrid:12,u_columnSections:2,u_columnQuadrature:4,u_columnOrders:3,
@@ -226,6 +228,10 @@ export class GlobalCloudEffect implements SceneEffect {
     this.neuralShader=false;
     this.buildStage();
     return true;
+  }
+  setNeuralCoarse(value:boolean){
+    this.neuralCoarse=value;
+    this.context?.viewer.scene.requestRender();
   }
   setEnabled(value:boolean){this.enabled=value;if(this.stage)this.stage.enabled=value;}
   setPaused(value:boolean){this.paused=value;}

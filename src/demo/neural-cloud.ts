@@ -14,6 +14,7 @@ const presets:Preset[]=[
   {id:'silver',label:'逆光银边',height:800,pitch:16,azimuth:245,elevation:22},
   {id:'twilight',label:'晨昏线',height:800,pitch:9,azimuth:245,elevation:4},
   {id:'flight',label:'万米航线',height:11000,pitch:-44,azimuth:150,elevation:24},
+  {id:'transition',label:'近远过渡',height:360000,pitch:-90,azimuth:150,elevation:24},
   {id:'orbit',label:'全球俯视',height:17000000,pitch:-90,azimuth:150,elevation:24},
   {id:'stratus',label:'长距离层云',height:1300,pitch:4,azimuth:245,elevation:3,
     weather:{base:1.6,type:1,coverage:.96,density:1.45,highCoverage:0}},
@@ -24,13 +25,14 @@ const status=get('status'), sun=get<HTMLInputElement>('sun'), quality=get<HTMLSe
 const diagnostic=get<HTMLSelectElement>('diagnostic'), analytic=get<HTMLButtonElement>('analytic');
 const neural=get<HTMLButtonElement>('neural'), measure=get<HTMLButtonElement>('measure');
 const measureAll=get<HTMLButtonElement>('measure-all'), exportButton=get<HTMLButtonElement>('export');
+const coarse=get<HTMLInputElement>('coarse'), measureCoarse=get<HTMLButtonElement>('measure-coarse');
 const table=get<HTMLTableSectionElement>('timing'), result=get<HTMLOutputElement>('result');
 const presetButtons=presets.map(p=>{
   const button=document.createElement('button');
   button.type='button';button.textContent=p.label;button.disabled=true;
   button.setAttribute('aria-pressed','false');get('scenes').append(button);return button;
 });
-const controls=[analytic,neural,measure,measureAll,quality,sun,diagnostic,...presetButtons];
+const controls=[analytic,neural,measure,measureAll,measureCoarse,coarse,quality,sun,diagnostic,...presetButtons];
 function message(text:string,error=false){
   status.textContent=text;
   status.toggleAttribute('data-error',error);
@@ -42,7 +44,10 @@ type Texture={width:number;height:number;_texture:WebGLTexture};
 type Readback={width:number;height:number;rgba:Float32Array|Uint8Array};
 type Pair={id:string;label:string;resolution:number[];cloudResolution:number[];quality:string;elevation:number;
   a:Timing;b:Timing;maxOpacityDelta:number;changed:number;coverage:number;farOpacity:number;
-  before:string;after:string;sweep?:{angle:number;a:number;b:number}[]};
+  before:string;after:string;coarseComparison:boolean;cloudLuminanceRatio:number|null;cloudNrmse:number|null;
+  staticMaxDelta?:number;
+  transition?:{heightKm:number;meanBlend:number;mixedFraction:number;neuralOverAnalytic:number|null}[];
+  sweep?:{angle:number;a:number;b:number}[]};
 
 function readCloud(viewer:Viewer,gl:WebGL2RenderingContext):Readback{
   const stages=viewer.scene.postProcessStages as unknown as {getStageByName:(name:string)=>{outputTexture:Texture;pixelDatatype:number}};
@@ -72,6 +77,8 @@ function compact(timer:Timer|null){
 function showPair(pair:Pair){
   get<HTMLImageElement>('before').src=pair.before;
   get<HTMLImageElement>('after').src=pair.after;
+  get('before-label').textContent=pair.coarseComparison?'A · 神经 B 精细采样':'A · 原解析';
+  get('after-label').textContent=pair.coarseComparison?'B · 神经 B 粗采样':'B · 神经早停';
   get('captures').hidden=false;
   const coverage=pair.coverage?(100*pair.coverage).toFixed(1)+'% 的云通道像素经过 B':'此视图由远景统计分支渲染';
   get('details').textContent=pair.label+' · '+pair.resolution.join('×')+' 浏览器画布 · '+
@@ -115,6 +122,19 @@ function luminance(buffer:Readback,mask:Readback){
     sum+=.2126*decode(rgba[i])+.7152*decode(rgba[i+1])+.0722*decode(rgba[i+2]);count++;
   }
   return count?sum/count:0;
+}
+
+function cloudDifference(reference:Readback,candidate:Readback){
+  const scale=reference.rgba instanceof Float32Array?1:1/255;
+  const decode=(x:number)=>scale===1?x:(x*scale)**2/Math.max(1e-4,1-(x*scale)**2);
+  const luma=(data:Readback,i:number)=>.2126*decode(data.rgba[i])+.7152*decode(data.rgba[i+1])+.0722*decode(data.rgba[i+2]);
+  let a=0,b=0,squared=0,count=0;
+  for(let i=0;i<reference.rgba.length;i+=4){
+    if(reference.rgba[i+3]*scale<=.2)continue;
+    const x=luma(reference,i),y=luma(candidate,i);
+    a+=x;b+=y;squared+=(x-y)**2;count++;
+  }
+  return {cloudLuminanceRatio:a>0?b/a:null,cloudNrmse:a>0?Math.sqrt(squared*count)/a:null};
 }
 
 async function mount(){
@@ -232,7 +252,7 @@ async function mount(){
       orientation:{heading:CesiumMath.toRadians(245),pitch:CesiumMath.toRadians(preset.pitch),roll:0}});
     setSun(preset.elevation);
     await clouds.ready;await warm();
-    const pair=pairs.get(preset.id);
+    const pair=pairs.get(preset.id)??pairs.get(preset.id+'-coarse');
     if(pair)showPair(pair);else get('captures').hidden=true;
   }
   function mode(value:boolean){
@@ -243,7 +263,7 @@ async function mount(){
     clouds.setNeuralMS(value);
     analytic.setAttribute('aria-pressed',String(!value));
     neural.setAttribute('aria-pressed',String(value));
-    get('view-mode').textContent=value?'神经 B · 可解析水云':'原解析光照';
+    get('view-mode').textContent=value?(coarse.checked?'神经 B · 粗采样':'神经 B · 精细采样'):'原解析光照';
     viewer.scene.requestRender();
   }
   async function timeGpu():Promise<Timing>{
@@ -258,12 +278,37 @@ async function mount(){
     await nextFrame();
     return {timing,buffer:readCloud(viewer,gl),image:viewer.canvas.toDataURL('image/png')};
   }
-  async function pair(){
+  async function transitionSweep(){
+    const transition=[];
+    const destination=Cartesian3.clone(viewer.camera.positionWC);
+    const orientation={direction:Cartesian3.clone(viewer.camera.directionWC),up:Cartesian3.clone(viewer.camera.upWC)};
+    clouds.setNeuralCoarse(false);
+    for(const heightKm of [140,210,310,450,700,900]){
+      viewer.camera.setView({destination:Cartesian3.fromDegrees(-97.52,35.46,heightKm*1000),
+        orientation:{heading:CesiumMath.toRadians(245),pitch:-Math.PI/2,roll:0}});
+      mode(false);await warm();const analytic=readCloud(viewer,gl);
+      mode(true);await warm();const neural=readCloud(viewer,gl);
+      clouds.setDebugView('neural-blend');await nextFrame();const debug=readCloud(viewer,gl);
+      clouds.setDebugView('off');
+      const scale=debug.rgba instanceof Float32Array?1:1/255;
+      let blend=0,mixed=0,cloudPixels=0;
+      for(let i=0;i<debug.rgba.length;i+=4){
+        if(neural.rgba[i+3]*scale<=.2)continue;
+        blend+=debug.rgba[i]*scale;mixed+=Number(debug.rgba[i+1]>0);cloudPixels++;
+      }
+      transition.push({heightKm,meanBlend:cloudPixels?blend/cloudPixels:0,mixedFraction:cloudPixels?mixed/cloudPixels:0,
+        neuralOverAnalytic:cloudDifference(analytic,neural).cloudLuminanceRatio});
+    }
+    viewer.camera.setView({destination,orientation});
+    return transition;
+  }
+  async function pair(coarseComparison:boolean){
     const angle=Number(sun.value);
     // Compile once and compare both modes from the same warmed program.
-    clouds.setDebugView('off');mode(true);await warm();mode(false);await warm();
+    clouds.setDebugView('off');clouds.setNeuralCoarse(false);mode(true);await warm();
+    if(!coarseComparison){mode(false);await warm();}
     const a=await capture();
-    mode(true);await warm();
+    mode(true);clouds.setNeuralCoarse(coarseComparison);await warm();
     const b=await capture();
     let changed=0,maxOpacityDelta=0;
     const {width,height,rgba}=b.buffer;
@@ -280,11 +325,22 @@ async function mount(){
     let farOpacity=0;
     for(let i=2;i<far.rgba.length;i+=4)if(far.rgba[i]>0)farOpacity++;
     clouds.setDebugView('off');
-    const row:Pair={id:current.id,label:current.label,resolution:[viewer.canvas.width,viewer.canvas.height],
+    const row:Pair={id:current.id+(coarseComparison?'-coarse':''),label:current.label+(coarseComparison?' · 粗采样对照':''),resolution:[viewer.canvas.width,viewer.canvas.height],
       cloudResolution:[width,height],quality:clouds.quality,elevation:angle,
       a:a.timing,b:b.timing,maxOpacityDelta,changed:changed/(width*height),coverage:visible/(width*height),
-      farOpacity:farOpacity/(width*height),before:a.image,after:b.image};
-    if(current.id==='twilight'){
+      farOpacity:farOpacity/(width*height),before:a.image,after:b.image,coarseComparison,
+      ...cloudDifference(a.buffer,b.buffer)};
+    if(coarseComparison&&current.id==='stratus'){
+      let delta=0;
+      for(let i=0;i<4;i++){
+        await nextFrame();
+        const clean=readCloud(viewer,gl);
+        for(let j=0;j<clean.rgba.length;j++)delta=Math.max(delta,Math.abs(clean.rgba[j]-rgba[j])*scale);
+      }
+      row.staticMaxDelta=delta;
+    }
+    if(coarseComparison&&current.id==='transition')row.transition=await transitionSweep();
+    if(!coarseComparison&&current.id==='twilight'){
       const sweep=[];
       for(const elevation of [5,3,1,0,-1,-2,-3,-4,-5]){
         setSun(elevation);mode(false);await warm();const a=luminance(readCloud(viewer,gl),mask);
@@ -293,10 +349,10 @@ async function mount(){
       }
       setSun(angle);await warm();row.sweep=sweep;
     }
-    pairs.set(current.id,row);showPair(row);report();
+    pairs.set(row.id,row);showPair(row);report();
   }
 
-  async function measurePresets(list:Preset[],reposition:boolean){
+  async function measurePresets(list:Preset[],reposition:boolean,coarseComparison=false){
     if(busy)return;
     recoveredShader=false;
     busy=true;for(const item of controls)item.disabled=true;
@@ -310,10 +366,10 @@ async function mount(){
       for(const preset of list){
         message('正在测量 '+preset.label+' · A/B');
         if(reposition)await select(preset);
-        await pair();
+        await pair(coarseComparison);
       }
       if(reposition){await select(savedPreset);setSun(savedAngle);}
-      mode(savedMode);clouds.setDebugView(diagnostic.value as CloudDebugView);await warm();
+      mode(savedMode);clouds.setNeuralCoarse(coarse.checked);clouds.setDebugView(diagnostic.value as CloudDebugView);await warm();
       document.body.dataset.measure='complete';
       message('实测完成 · '+pairs.size+' 个机位');
     }catch(error){
@@ -337,8 +393,10 @@ async function mount(){
   sun.oninput=()=>setSun(Number(sun.value));
   quality.onchange=()=>{clouds.setQuality(quality.value as CloudQuality);viewer.scene.requestRender();};
   diagnostic.onchange=()=>{if(diagnostic.value!=='off')mode(true);clouds.setDebugView(diagnostic.value as CloudDebugView);viewer.scene.requestRender();};
+  coarse.onchange=()=>{clouds.setNeuralCoarse(coarse.checked);mode(true);};
   measure.onclick=()=>void measurePresets([current],false);
   measureAll.onclick=()=>void measurePresets(presets,true);
+  measureCoarse.onclick=()=>void measurePresets([current],false,true);
   await Promise.all([clouds.ready,atmosphere.ready]);
   await select(current);
   viewer.scene.requestRenderMode=true;
@@ -351,6 +409,7 @@ async function mount(){
   },{once:true});
   const autoRun=new URLSearchParams(location.search).get('measure');
   if(autoRun==='all')void measurePresets(presets,true);
+  else if(autoRun==='coarse')void measurePresets(presets.filter(p=>['front','silver','twilight','transition','stratus','orbit'].includes(p.id)),true,true);
   else{
     const selected=presets.find(preset=>preset.id===autoRun);
     if(selected)void measurePresets([selected],true);

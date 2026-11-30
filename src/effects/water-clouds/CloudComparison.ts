@@ -41,6 +41,7 @@ export class CloudComparison {
   setDebugView(value:CloudDebugView){this.effects.cellular.setDebugView(value);}
   setNeuralMS(value:boolean){this.effects.cellular.setNeuralMS(value);}
   resetNeuralShader(){return this.effects.cellular.resetNeuralShader();}
+  setNeuralCoarse(value:boolean){this.effects.cellular.setNeuralCoarse(value);}
   setEnabled(value:boolean){this.enabled=value;for(const [mode,effect] of Object.entries(this.effects))effect.setEnabled(value&&mode===this.mode);}
   setPaused(value:boolean){for(const effect of Object.values(this.effects))effect.setPaused(value);}
   setMoonLight(value:number){for(const effect of Object.values(this.effects))effect.moonLight=Math.max(0,Math.min(4,value));}

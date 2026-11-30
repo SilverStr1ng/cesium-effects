@@ -1,8 +1,10 @@
 // CUDA adaptive-solar B contract. This shader uses the scaled WGS84 space
 // of the cloud ray marcher, so positions, offsets and steps are already in km.
 uniform bool u_useNeuralMS;
+uniform bool u_neuralCoarse;
 vec3 neuralDebugSum = vec3(0);
 float neuralDebugWeight = 0.;
+vec2 neuralBlendDebug = vec2(0);
 
 // The renderer builds the resolved density expression once at the query
 // site below. A uniform job count keeps ANGLE from duplicating it per segment.
@@ -79,7 +81,9 @@ void neuralFeatures(vec3 p, vec3 up, vec3 sun, float rho, float footprint, float
             }
             vec3 unusedBody;
             float unusedRho;
-            sum += weight * resolvedCloudDensity(q, footprint, false, unusedBody, unusedRho);
+            bool coarse = u_neuralCoarse && job >= 5;
+            float queryFootprint = coarse && (job == 5 || job == 6) ? max(footprint, dt * .25) : footprint;
+            sum += weight * resolvedCloudDensity(q, queryFootprint, coarse, unusedBody, unusedRho);
             if (fill) break;
         }
         if (job < 4) solar.x += sum;
@@ -115,6 +119,7 @@ vec3 neuralCloudIllumination(vec3 p, vec3 view, float rho, float footprint, floa
     }
     vec3 sky, horizon;
     cloudEnvironment(p, sky, horizon);
+    if (u_atmosphere && !u_hasSkyIrradiance) sky = mix(sky, horizon, .35);
     // Lambertian ground proxy until the scene provides an upward radiance field.
     vec3 ground = vec3(.18, .19, .17) * (sky + incident * (max(0., mu) / PI));
     vec2 env = evalCloudAmbient(local, vertical, angles.z);

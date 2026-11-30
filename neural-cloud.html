@@ -31,6 +31,7 @@
               <button id="analytic" type="button" aria-pressed="true" disabled>原解析</button>
               <button id="neural" type="button" aria-pressed="false" disabled>神经 B</button>
             </div>
+            <label><input id="coarse" type="checkbox" disabled> B 使用粗采样</label>
           </div>
           <div class="light-range">
             <label for="sun">太阳仰角 <output id="sun-angle" for="sun">22°</output></label>
@@ -48,11 +49,13 @@
               <option value="off">关闭</option>
               <option value="neural-inputs">消光、角度、相函数</option>
               <option value="neural-distance">8–32 km 太阳路径</option>
+              <option value="neural-blend">近远景混合</option>
             </select>
           </div>
           <div class="actions">
             <button id="measure" class="primary" type="button" disabled>测量当前机位 A/B</button>
             <button id="measure-all" type="button" disabled>测量全部机位</button>
+            <button id="measure-coarse" type="button" disabled>对照 B 精细 / 粗采样</button>
           </div>
         </aside>
       </section>
@@ -62,8 +65,8 @@
           <button id="export" type="button" disabled>导出数据</button>
         </header>
         <div class="captures" id="captures" hidden>
-          <figure><figcaption>A · 原解析</figcaption><img id="before" alt="原解析光照的 Cesium 画面"></figure>
-          <figure><figcaption>B · 神经早停</figcaption><img id="after" alt="神经光照的 Cesium 画面"></figure>
+          <figure><figcaption id="before-label">A · 原解析</figcaption><img id="before" alt="参考 Cesium 画面"></figure>
+          <figure><figcaption id="after-label">B · 神经早停</figcaption><img id="after" alt="对照 Cesium 画面"></figure>
         </div>
         <div class="table-wrap">
           <table>

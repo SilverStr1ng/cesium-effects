@@ -37,7 +37,7 @@ export function mountCloudPanel(parent:HTMLElement,cloud:CloudComparison,onLight
   neural.checked=cloud.useNeuralMS;
   neural.onchange=()=>cloud.setNeuralMS(neural.checked);
   const debug=panel.querySelector<HTMLSelectElement>('#cloud-debug')!;
-  const debugNotes:Record<CloudDebugView,string>={off:'',footprint:'蓝→青→黄→红：log₂(1+足迹)/6，0–63 km；无主云区间为黑。',mip:'红=7.83 km 域 mip/7，绿=13.57 km 域 mip/7。纯蓝=未读取体素（远景或仅卷云）。',weather:'蓝→红：沿主云区间平均天气覆盖参数 0–1；不等于最终遮挡率。',density:'蓝→红：最终 −ln(T)/有效云段长度，按 log₂(1+ρ) 映射 0–9 km⁻¹；混合介质的等效消光。', 'optical-depth':'蓝→红：−ln(T)，0–16；两层合计。诊断关闭提前退出，成本高于正常渲染。',transmittance:'黑=不透光，白=完全透光；两层合计，在线性空间。','column-coverage':'灰度：远景子云柱中 T<0.9 的统计概率，0–1。','neural-inputs':'红色为中心消光，绿色为视线与太阳夹角余弦，蓝色为双瓣 HG 相函数。需开启神经多重散射。','neural-distance':'红色表示路径进入 8 km 外，绿色为路径长度，蓝色表示 8–32 km 光学深度。'};
+  const debugNotes:Record<CloudDebugView,string>={off:'',footprint:'蓝→青→黄→红：log₂(1+足迹)/6，0–63 km；无主云区间为黑。',mip:'红=7.83 km 域 mip/7，绿=13.57 km 域 mip/7。纯蓝=未读取体素（远景或仅卷云）。',weather:'蓝→红：沿主云区间平均天气覆盖参数 0–1；不等于最终遮挡率。',density:'蓝→红：最终 −ln(T)/有效云段长度，按 log₂(1+ρ) 映射 0–9 km⁻¹；混合介质的等效消光。', 'optical-depth':'蓝→红：−ln(T)，0–16；两层合计。诊断关闭提前退出，成本高于正常渲染。',transmittance:'黑=不透光，白=完全透光；两层合计，在线性空间。','column-coverage':'灰度：远景子云柱中 T<0.9 的统计概率，0–1。','neural-inputs':'红色为中心消光，绿色为视线与太阳夹角余弦，蓝色为双瓣 HG 相函数。需开启神经多重散射。','neural-distance':'红色表示路径进入 8 km 外，绿色为路径长度，蓝色表示 8–32 km 光学深度。','neural-blend':'红色为远景光照权重，绿色表示近远混合。'};
   debug.onchange=()=>{const value=debug.value as CloudDebugView;cloud.setDebugView(value);panel.querySelector('#cloud-debug-note')!.textContent=debugNotes[value];};
   for(const [id,night] of [['cloud-day',false],['cloud-night',true]] as const)
     panel.querySelector<HTMLButtonElement>(`#${id}`)!.onclick=()=>{
